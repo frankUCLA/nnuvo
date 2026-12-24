@@ -814,7 +814,7 @@ async function decrementSaleStock(conn, stock) {
 }
 
 // Helper: procesar venta (reusable por /api/ventas y /api/caja/venta)
-function normalizeAndValidateSalePayments(pagosInput, totalVenta, tasaGeneral, cajaMayor = false) {
+function normalizeAndValidateSalePayments(pagosInput, totalVenta, tasaGeneral, cajaMayor = false, cajaPos = false) {
   const total = Number(totalVenta);
   if (!Number.isFinite(total) || total <= 0) {
     throw errorVenta('El total de la venta no es válido.', 400);
@@ -846,7 +846,20 @@ function normalizeAndValidateSalePayments(pagosInput, totalVenta, tasaGeneral, c
       if (!(tasaLinea > 0)) {
         throw errorVenta(`No hay una tasa válida para convertir el pago en bolívares de ${forma}.`, 400);
       }
-      if (!(cajaMayor && montoUsd > 0)) montoUsd = montoBs / tasaLinea;
+      if (!(cajaMayor && montoUsd > 0)) {
+        if (cajaPos && montoUsd > 0) {
+          const diferenciaUsd = Math.abs(montoBs / tasaLinea - montoUsd);
+          const diferenciaBs = Math.abs(montoUsd * tasaLinea - montoBs);
+          if (diferenciaUsd > 0.02 && diferenciaBs > 1.01) {
+            throw errorVenta(
+              `Los montos en dólares y bolívares no coinciden para ${forma}.`,
+              400
+            );
+          }
+        } else {
+          montoUsd = montoBs / tasaLinea;
+        }
+      }
     } else if (moneda === 'usd') {
       if (!(montoUsd > 0)) {
         throw errorVenta(`El monto en dólares de ${forma} no es válido.`, 400);
@@ -1261,7 +1274,13 @@ async function procesarVentaEnTransaccion(conn, itemsInput, clienteData, tipo_pa
   if (!(await tableExists(conn, 'venta_pagos'))) {
     throw new Error('No se pudo guardar la forma de pago: falta la tabla venta_pagos.');
   }
-  const pagos = normalizeAndValidateSalePayments(options.pagos, totalFinal, tasaPago, !!options.cajaMayor);
+  const pagos = normalizeAndValidateSalePayments(
+    options.pagos,
+    totalFinal,
+    tasaPago,
+    !!options.cajaMayor,
+    !!options.cajaPos
+  );
   if (pagos.length) {
     for (const p of pagos) {
       await conn.query(
@@ -5460,6 +5479,7 @@ app.post('/api/caja/venta', requiereRol('caja'), requiereAuditoriaInventario, as
         pagos,
         tasa,
         cajaMayor: esCajaMayor,
+        cajaPos: true,
         idempotencyKey: requestId || null,
         idempotencyHash: requestHash
       });

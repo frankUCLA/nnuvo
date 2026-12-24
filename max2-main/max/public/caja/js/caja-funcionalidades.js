@@ -2448,6 +2448,8 @@ function initPosValeryUI() {
 
   const search = document.getElementById('posSearch');
   if (search) {
+    let searchScanBuffer = '';
+    let searchScanLastTs = 0;
     search.addEventListener('focus', () => { posLastSearchFocusId = 'posSearch'; });
     search.addEventListener('input', () => {
       posSearchQuery = search.value.trim().toLowerCase();
@@ -2455,15 +2457,39 @@ function initPosValeryUI() {
     });
     // Enter en búsqueda: si el texto es un código de barras exacto, lo agrega
     search.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      const code = search.value.trim();
-      if (!code) return;
-      if (findProductoByBarcode(code)) {
-        e.preventDefault();
-        handleBarcodeScan(code);
-        search.value = '';
-        posSearchQuery = '';
-        renderPosProductGrid();
+      if (e.key === 'Enter') {
+        const scanned = searchScanBuffer.length >= 4;
+        const code = scanned ? searchScanBuffer : search.value.trim();
+        searchScanBuffer = '';
+        searchScanLastTs = 0;
+        if (!code) return;
+        if (findProductoByBarcode(code)) {
+          e.preventDefault();
+          handleBarcodeScan(code);
+          search.value = '';
+          posSearchQuery = '';
+          renderPosProductGrid();
+          return;
+        }
+        if (scanned && typeof window.handleDevolucionesBarcode === 'function') {
+          e.preventDefault();
+          search.value = '';
+          posSearchQuery = '';
+          renderPosProductGrid();
+          handleBarcodeScan(code);
+        }
+        return;
+      }
+      if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const now = Date.now();
+        if (now - searchScanLastTs > 80) {
+          searchScanBuffer = '';
+        }
+        searchScanBuffer += e.key;
+        searchScanLastTs = now;
+      } else {
+        searchScanBuffer = '';
+        searchScanLastTs = 0;
       }
     });
   }
